@@ -1,0 +1,141 @@
+# All tunable parameters. Units: m, rad, s, N, kg unless noted.
+
+robot:
+  # Franka "ready" pose: hand points straight down.
+  home_q: [0.0, -0.785398, 0.0, -2.356194, 0.0, 1.570796, 0.785398]
+  # Joint position limits are read from the MuJoCo model. Velocity and acceleration limits
+  # are the FER (Panda) values from the official Franka documentation:
+  # https://frankarobotics.github.io/docs/robot_specifications.html
+  #   section "Limits for Franka Emika Robot (FER)", read 2026-12-28.
+  max_velocity: [2.175, 2.175, 2.175, 2.175, 2.61, 2.61, 2.61]        # rad/s
+  max_acceleration: [15.0, 7.5, 10.0, 12.5, 15.0, 20.0, 20.0]         # rad/s^2
+
+motion:
+  # Fraction of the limits above that trajectories may use.
+  scale_free: 0.5         # empty gripper
+  scale_carry: 0.3        # holding the object: gentler, so it does not slip
+  line_speed: 0.15        # peak TCP speed on straight segments, m/s
+  pregrasp_height: 0.12   # length of the straight approach, lift, lower and retreat, m
+  place_clearance: 0.002  # height above the table at which the object is released, m
+  settle_time: 0.2        # hold after each motion, s
+
+ik:
+  pos_tol: 1.0e-5
+  rot_tol: 1.0e-4
+  max_iters: 100
+  damping_min: 1.0e-6     # floor of lambda^2, see ik.py
+  max_step: 0.3           # largest joint change per iteration, rad
+  num_seeds: 24           # current configuration + random ones
+  limit_margin: 0.05      # solutions must stay this far from the position limits, rad
+
+cartesian:
+  waypoint_spacing: 0.005
+  max_joint_jump: 0.1     # largest joint change between neighbouring waypoints, rad
+
+collision:
+  check_step: 0.01        # joint-space interpolation step for path checks, rad
+  # Distance the arm and the held object keep from everything else on large motions. Must
+  # exceed the largest deviation from the plan: at most 9.6 mm in scripts/run_stress_test.py.
+  d_safe: 0.02
+  plan_buffer: 0.002      # extra distance while searching, covers the gaps between samples
+  line_clearance: 0.003   # straight segments: distance to obstacles, and of the arm to the table
+  model_margin: 0.03      # contact margin of the planner's model, >= d_safe + plan_buffer
+
+grasp:
+  # The lower grasp puts the TCP this far below the top of the object. The collision hull of
+  # the hand starts 37.4 mm above the TCP, so this leaves 5 mm to the palm.
+  palm_depth: 0.032
+  top_offset: 0.02        # the higher grasp puts it this far below the top
+  min_tcp_height: 0.015   # keeps the fingertips, 9 mm below the TCP, off the table
+  ik_solutions: 4         # IK solutions tried per pose and round, closest first
+  ik_rounds: 4            # rounds of ik.num_seeds seeds until a valid descent is found
+  limit_weight: 1.0       # weight of closeness to joint limits in the score, see task.py
+
+rrt:
+  step: 0.4               # longest tree edge, rad (Euclidean norm over 7 joints)
+  max_iters: 3000
+  time_limit: 30.0        # s, safety net only; the iteration limit is meant to act first
+  shortcut_iters: 150
+
+smoothing:
+  max_radius: 0.4         # distance from the corner at which rounding starts, rad
+  halvings: 5             # how often a colliding corner radius is halved before stopping there
+
+control:
+  feedforward: true             # M(q) qdd_d
+  damping_compensation: true    # D qd_d, passive joint damping
+  model_scale: 1.0              # factor on M and qfrc_bias; other than 1 only in the stress test
+  # kp is the lowest gain (steps of 100 for joints 1-4) that keeps the whole arm within 10 mm
+  # of the plan in every run of scripts/run_stress_test.py: accelerations at the 50% limit, a
+  # 0.27 kg object the controller does not know about, and M and qfrc_bias wrong by 10%.
+  # With an exact model and no object 600 would do (0.7 mm); the gain is there for the
+  # disturbances the feedforward cannot know. Tuned on development seeds 900-919 only.
+  # kd is critical damping, 2 sqrt(kp M_ii), with the median joint inertia M_ii =
+  # [0.75, 1.47, 1.08, 1.05, 0.14, 0.15, 0.11] kg m^2 over configurations around home.
+  kp: [1700.0, 1700.0, 1700.0, 1700.0, 500.0, 300.0, 100.0]     # Nm/rad
+  kd: [71.0, 100.0, 86.0, 84.0, 17.0, 13.0, 7.0]               # Nm s/rad
+
+gripper:
+  grasp_force: 20.0       # per finger, N
+  open_force: 20.0        # per finger, N
+  max_width: 0.08
+  clearance: 0.01         # object must be at least this much narrower than max_width
+  held_tol: 0.005         # |width - object width| below this: object is held
+  empty_width: 0.005      # width below this: nothing between the fingers
+  close_timeout: 1.5
+  open_time: 0.6
+
+object:
+  size: [0.05, 0.05, 0.05]              # full edge lengths
+  mass: 0.1
+  friction: [0.8, 0.005, 0.0001]        # sliding, torsional, rolling
+  # Contact time constant (s) and damping ratio. MuJoCo's contact constraints ignore the
+  # J_dot * qd term, so an object carried around the base creeps outwards at a speed
+  # proportional to (joint-1 speed)^2 * time constant. The default 0.02 gave up to 3.7 mm of
+  # creep per transport, 0.005 gives less than 1 mm. Must stay above 2 x the timestep.
+  solref: [0.005, 1.0]
+
+scene:
+  # Region for object and target centres, on the table in front of the robot.
+  x_range: [0.35, 0.65]
+  y_range: [-0.30, 0.30]
+  yaw_range: [-0.785398, 0.785398]
+  min_object_target_distance: 0.12
+
+  # Stage 2 and 3: random boxes as objects, box-shaped obstacles.
+  cluttered:
+    object_size_min: [0.04, 0.04, 0.05]
+    object_size_max: [0.06, 0.09, 0.10]
+    object_density: 500.0               # kg/m^3, like wood; at most 0.27 kg
+    yaw_range: [-1.570796, 1.570796]
+    min_object_target_distance: 0.25
+    # Between the footprints of object, target and obstacles. The hand reaches 7 to 8.5 cm
+    # beyond the object on both sides along the finger axis, so with less room next to a tall
+    # obstacle no grasp from above fits. Chosen on development seeds 900-959.
+    gap: 0.08
+    obstacle_count: [1, 3]
+    obstacle_size_min: [0.04, 0.04, 0.10]
+    obstacle_size_max: [0.14, 0.14, 0.40]
+    obstacle_x_range: [0.25, 0.75]
+    obstacle_y_range: [-0.45, 0.45]
+    # The first obstacle stands between object and target, so that the direct way is usually
+    # blocked: at this fraction of the way, shifted sideways by up to this distance.
+    between_fraction: [0.35, 0.65]
+    between_shift: 0.05
+
+stages:
+  1: {planner: direct, cluttered: false, all_grasps: false, max_retries: 0}
+  2: {planner: rrt, cluttered: true, all_grasps: true, max_retries: 3}
+
+success:
+  max_position_error: 0.02              # horizontal, m
+  max_tilt_deg: 10.0
+  max_speed: 0.005                      # object counts as at rest below this, m/s
+  drop_distance: 0.02                   # object moved this far in the TCP frame: dropped
+
+# Scene seeds are fixed before the experiments are run and must not be changed afterwards.
+# Development and tuning use other seeds (900 to 999).
+seeds:
+  stage1: {start: 0, count: 20}
+  stage2: {start: 1000, count: 50}
+  stage3: {start: 2000, count: 100}

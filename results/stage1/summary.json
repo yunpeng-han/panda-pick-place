@@ -1,0 +1,46 @@
+{
+  "scenes": 20,
+  "successes": 20,
+  "successes_first_attempt": 20,
+  "runs_with_unexpected_contact": 0,
+  "failures": {},
+  "max_joint_error_mrad": [
+    0.055,
+    0.403,
+    0.074,
+    0.267,
+    0.061,
+    0.335,
+    0.078
+  ],
+  "place_error_mm": {
+    "mean": 0.223,
+    "min": 0.04,
+    "max": 0.496
+  },
+  "tilt_deg": {
+    "mean": 0.0,
+    "min": 0.0,
+    "max": 0.0
+  },
+  "task_time_s": {
+    "mean": 14.138,
+    "min": 12.284,
+    "max": 15.881
+  },
+  "max_tcp_error_free_mm": {
+    "mean": 0.371,
+    "min": 0.272,
+    "max": 0.44
+  },
+  "max_tcp_error_line_mm": {
+    "mean": 0.399,
+    "min": 0.271,
+    "max": 0.499
+  },
+  "max_arm_deviation_free_mm": {
+    "mean": 0.445,
+    "min": 0.336,
+    "max": 0.523
+  }
+}

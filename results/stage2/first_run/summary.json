@@ -1,0 +1,78 @@
+{
+  "scenes": 50,
+  "successes": 45,
+  "successes_first_attempt": 45,
+  "runs_with_unexpected_contact": 0,
+  "failures": {
+    "1014": "PLAN: no feasible grasp: object too wide (4x), pregrasp: no collision-free IK (4x)",
+    "1019": "PLAN: no feasible grasp: object too wide (4x), pregrasp descent: collision (3x), pregrasp descent: line: joint limit (1x)",
+    "1024": "PLAN: no feasible grasp: object too wide (4x), pregrasp: no collision-free IK (4x)",
+    "1029": "PLAN: no feasible grasp: object too wide (4x), pregrasp: no collision-free IK (4x)",
+    "1035": "PLAN: no feasible grasp: pregrasp: no collision-free IK (4x), pre-place: no collision-free IK (2x), pregrasp descent: line: joint jump (1x), pregrasp descent: collision (1x)"
+  },
+  "max_joint_error_mrad": [
+    0.416,
+    1.014,
+    0.435,
+    0.744,
+    0.265,
+    1.172,
+    0.289
+  ],
+  "obstacles": {
+    "mean": 2.067,
+    "min": 1.0,
+    "max": 3.0
+  },
+  "attempts": {
+    "mean": 1.0,
+    "min": 1.0,
+    "max": 1.0
+  },
+  "place_error_mm": {
+    "mean": 0.445,
+    "min": 0.107,
+    "max": 1.117
+  },
+  "tilt_deg": {
+    "mean": 0.0,
+    "min": 0.0,
+    "max": 0.0
+  },
+  "task_time_s": {
+    "mean": 14.013,
+    "min": 11.824,
+    "max": 20.531
+  },
+  "min_clearance_mm": {
+    "mean": 21.943,
+    "min": 18.987,
+    "max": 34.023
+  },
+  "max_arm_deviation_free_mm": {
+    "mean": 0.633,
+    "min": 0.27,
+    "max": 1.6
+  },
+  "rrt_iterations": {
+    "mean": 12.267,
+    "min": 0.0,
+    "max": 55.0
+  },
+  "planning_time_s": {
+    "mean": 1.192,
+    "p95": 1.841
+  },
+  "scenes_with_blocked_direct_motion": 43,
+  "corners": 199,
+  "stops_at_corners": 4,
+  "scenes_that_hit_the_time_limit": 0,
+  "grasp_time_s": {
+    "mean": 1.039,
+    "p95": 1.676
+  },
+  "motion_time_s": {
+    "mean": 0.153,
+    "p95": 0.278
+  }
+}
