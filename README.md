@@ -1,236 +1,236 @@
-# Panda 抓取放置：规划与控制
+# Pick and Place with a Franka Panda: Planning and Control
 
-让 Franka Panda 机械臂在 MuJoCo 仿真中绕开障碍物抓取和放置物体，并在 100 个场景上配对比较三种运动规划方法。
+A Franka Panda arm picks and places objects around obstacles in MuJoCo. Three ways of planning its large motions are compared scene by scene on 100 random scenes.
 
-![A+ 与 B 并排的演示](results/stage3/demo.gif)
+![A+ and B side by side](results/stage3/demo.gif)
 
-*左：时间最优参数化（A+）。右：轨迹优化（B）。这是挑选的场景（种子 2066，3 个障碍物），B 在这里快 25%；全部场景的中位数是 3.7%。完整视频：[demo.mp4](results/stage3/demo.mp4)*
+*Left: time-optimal timing (A+). Right: trajectory optimization (B). This scene is hand-picked (seed 2066, 3 obstacles). B is 25% faster here; the median over all scenes is 3.7%. Full video: [demo.mp4](results/stage3/demo.mp4)*
 
-重点是运动规划：抓取选择、RRT-Connect、时间最优参数化和轨迹优化。控制用标准方法，物体和障碍物的位姿直接从仿真读取。RRT-Connect、路径剪短、TOPP-RA、IK 和控制器都在本项目中实现，没有调用现成的规划库；轨迹优化用 CasADi + IPOPT 求解。
+The focus is motion planning: grasp selection, RRT-Connect, time-optimal path parameterization and trajectory optimization. Control uses standard methods, and the poses of all objects and obstacles are read directly from the simulation. RRT-Connect, path shortcutting, TOPP-RA, inverse kinematics and the controller are implemented in this project without a planning library. The trajectory optimization is solved with CasADi and IPOPT.
 
-## 主要结果
+## Main results
 
-| 阶段 | 内容 | 成功 | 意外接触 |
+| Stage | Content | Success | Unexpected contacts |
 |---|---|---|---|
-| 1 | 单个方块，无障碍 | 20/20 | 0 |
-| 2 | 随机长方体，1–3 个障碍物，失败重试 | 45/50 | 0 |
-| 3 | 同阶段 2，100 个新场景，比较三种方法 | 94/100（三种方法相同） | 0 |
+| 1 | Single cube, no obstacles | 20/20 | 0 |
+| 2 | Random boxes, 1–3 obstacles, retries | 45/50 | 0 |
+| 3 | As stage 2, 100 new scenes, three methods compared | 94/100 (same for all three methods) | 0 |
 
-阶段 2 和 3 的失败都是规划阶段找不到可行抓取，手臂没有移动。
+All failures in stages 2 and 3 happen during planning, because no feasible grasp exists among the candidates. The arm does not move in these scenes.
 
-| 阶段 3 | A：梯形速度律 | A+：同一路径，时间最优 | B：轨迹优化 |
+| Stage 3 | A: trapezoidal timing | A+: same path, time-optimal | B: trajectory optimization |
 |---|---|---|---|
-| 运动时间，中位数 [s] | 4.74 | 3.45 | 3.20 |
-| 与前一种方法的逐场景差值，中位数 | – | −25.7% | **−3.7%**（95% 置信区间 −7.6% 到 −1.3%） |
-| 规划时间，平均 [s] | 0.13 | 0.12 | 0.57 |
+| Motion time, median [s] | 4.74 | 3.45 | 3.20 |
+| Change from the previous method within a scene, median | – | −25.7% | **−3.7%** (95% confidence interval −7.6% to −1.3%) |
+| Planning time, mean [s] | 0.13 | 0.12 | 0.57 |
 
-大部分提升来自时间分配，轨迹优化在此基础上再带来一小部分。详见[阶段 3 结果](#阶段-3-结果轨迹优化带来多少提升)。
+Most of the gain comes from better timing. Trajectory optimization adds a small further gain. Details are in [Stage 3 results](#stage-3-results-what-does-trajectory-optimization-add).
 
-## 安装和运行
+## Installation and usage
 
-需要 Linux 和 Python 3.12 或更高版本。离屏渲染使用 EGL。以下命令在项目根目录运行。
+Requires Linux and Python 3.12 or later. Offscreen rendering uses EGL. Run all commands from the project root.
 
 ```bash
-# 安装
+# Install
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install -e .
 
-# 测试和演示
-.venv/bin/python -m pytest                                   # 约半分钟
-.venv/bin/python scripts/run_demo.py --stage 2               # 视频写入 results/stage2/demo.mp4
-.venv/bin/python scripts/compare_video.py --seed 2066        # A+ 与 B 并排，写入 results/stage3/demo.mp4
+# Tests and demos
+.venv/bin/python -m pytest                                   # about half a minute
+.venv/bin/python scripts/run_demo.py --stage 2               # writes results/stage2/demo.mp4
+.venv/bin/python scripts/compare_video.py --seed 2066        # A+ and B side by side, writes results/stage3/demo.mp4
 
-# 重现实验
-.venv/bin/python scripts/run_benchmark.py --stage 1          # 20 个场景，写入 results/stage1/
-.venv/bin/python scripts/run_benchmark.py --stage 2          # 50 个场景，写入 results/stage2/
-.venv/bin/python scripts/compare_methods.py --seeds stage3   # 100 个场景 × 3 种方法，约 9 分钟
-.venv/bin/python scripts/compare_controllers.py              # 前馈前后对比，写入 results/control/
-.venv/bin/python scripts/run_stress_test.py                  # 控制器压力测试，写入 results/control/
+# Reproduce the experiments
+.venv/bin/python scripts/run_benchmark.py --stage 1          # 20 scenes, writes results/stage1/
+.venv/bin/python scripts/run_benchmark.py --stage 2          # 50 scenes, writes results/stage2/
+.venv/bin/python scripts/compare_methods.py --seeds stage3   # 100 scenes x 3 methods, about 9 minutes
+.venv/bin/python scripts/compare_controllers.py              # with and without feedforward, writes results/control/
+.venv/bin/python scripts/run_stress_test.py                  # controller stress test, writes results/control/
 ```
 
-所有参数在 `configs/default.yaml`，包括提前固定的场景种子。调参只用开发种子 900–999。除规划耗时外，结果与机器负载和进程数无关。
+All parameters are in `configs/default.yaml`, including the scene seeds, which were fixed in advance. Tuning used only the development seeds 900–999. Apart from planning times, the results do not depend on machine load or on the number of processes.
 
-## 规划
+## Planning
 
-**抓取选择。** 从顶部抓取，4 个与侧面对齐的角度 × 2 个高度，共 8 个候选。每个候选都要求抓取和放置两侧的 IK、直线段全部可行，再按关节移动距离和离关节极限的远近打分。IK 用阻尼最小二乘和多个随机初值。
+**Grasp selection.** Objects are grasped from above. There are 8 candidates: 4 angles aligned with the sides of the object × 2 heights. A candidate is feasible only if inverse kinematics (IK) and all straight-line segments work at both the pick and the place. Feasible candidates are scored by joint travel and by distance from the joint limits. IK uses damped least squares with several random initial guesses.
 
-**大范围移动。** 依次执行：
+**Large motions.** These steps run in order:
 
-1. **RRT-Connect** 在 7 维关节空间搜索。被抓物体随末端一起做碰撞检查。
-2. **路径剪短**：随机取路径上两点，能直连就替换。
-3. **拐角平滑**：用抛物线过渡。碰撞就把半径减半，最多 5 次，仍不行才在该拐点停下。
-4. **时间参数化**：TOPP-RA 的前后两遍扫描，得到这条路径在速度、加速度上限内的最短时间。
-5. **复检**：对完成的轨迹按时间采样，重新检查安全距离。
+1. **RRT-Connect** searches the 7-dimensional joint space. A held object is included in collision checking and moves with the hand.
+2. **Shortcutting** picks two random points on the path and connects them directly if possible.
+3. **Corner rounding** uses parabolic blends. If a blend collides, its radius is halved, up to 5 times. Only if that fails does the arm stop at the corner.
+4. **Time parameterization** uses the backward and forward passes of TOPP-RA to find the shortest time for this path within the velocity and acceleration limits.
+5. **Final check:** the finished trajectory is sampled in time and checked against the safety distance again.
 
-**轨迹优化（方法 B）。** 以第 4 步的轨迹为初值，用 CasADi + IPOPT 同时调整路径和时间，只用于去抓取和搬运这两段：
+**Trajectory optimization (method B).** Starting from the trajectory of step 4, CasADi and IPOPT adjust path and timing together. This is used only for the motion to the object and the motion to the target:
 
-- 变量是 40 个时刻的位置、速度、加速度和总时间。加速度在时刻之间线性变化，所以离散运动学是精确的，速度和加速度上限在时刻之间也成立。
-- 目标函数 = 总时间 + 加速度惩罚 + 加速度变化惩罚。
-- 机械臂、夹爪和被抓物体用球覆盖（机械臂和夹爪共 251 个球），约束每个球到障碍物、桌面的距离。球模型与真实网格的距离误差为 −7.8 到 +3.1 mm，中位数 −2.6 mm，负值偏保守。
-- 完成的轨迹还要按真实网格、关节极限和力矩上限复检。不收敛或复检不通过，就退回 A+。
+- The variables are position, velocity and acceleration at 40 points in time, plus the total time. Acceleration is linear between these points, so the discrete kinematics are exact and the velocity and acceleration limits also hold between the points.
+- The objective is total time + acceleration penalty + penalty on acceleration changes.
+- Spheres cover the arm, the gripper and the held object (251 spheres for arm and gripper). Constraints keep every sphere away from the obstacles and the table. Compared with the real meshes, the distance error of the sphere model is −7.8 to +3.1 mm with a median of −2.6 mm; negative values are conservative.
+- The finished trajectory must also pass checks against the real meshes, the joint limits and the torque limits. If the solver does not converge or a check fails, A+ is used instead.
 
-**直线段。** 接近、抬升、下放、撤离每 5 mm 解一次 IK，检查关节跳变。
+**Straight-line segments.** Approach, lift, lower and retreat solve IK every 5 mm and check for joint jumps.
 
-**安全距离。** 大范围移动与障碍物、桌面保持 2 cm，大于压力测试中的最大位置偏差 9.6 mm。直线段只允许夹爪与物体、物体与桌面接触。
+**Safety distance.** Large motions stay 2 cm away from obstacles and the table. This is more than the largest position deviation in the stress test, 9.6 mm. On straight-line segments, only contact between fingers and object and between object and table is allowed.
 
-**重试。** 规划无解、没夹住或物体掉落时，重新读取位姿，换下一个候选，最多 3 次。
+**Retries.** If planning fails, the gripper closes on nothing or the object is dropped, the object pose is read again and the next candidate is tried, at most 3 times.
 
-## 控制
+## Control
 
 ```text
 τ = M(q)·qdd_d + D·qd_d + Kp (q_d − q) + Kd (qd_d − qd) + qfrc_bias
 ```
 
-前两项是前馈：规划的加速度需要的力矩，和关节被动阻尼。`qfrc_bias` 包含重力和科氏力。没有前馈时，加速力矩只能靠位置误差产生，误差约为 `M·qdd/Kp`。
+The first two terms are feedforward: the torque needed for the planned acceleration, and the passive joint damping. `qfrc_bias` contains gravity and Coriolis forces. Without feedforward, only a position error can produce the torque for accelerating, and that error is roughly `M·qdd/Kp`.
 
-阶段 1 的 20 个场景上，前馈前后对比（最大值）：
+Comparison on the 20 scenes of stage 1 (maximum values):
 
-| | 前馈前，Kp 2000 | 前馈后，Kp 1700 |
+| | Before: no feedforward, Kp 2000 | After: feedforward, Kp 1700 |
 |---|---|---|
-| 整臂位置偏差，大范围移动 [mm] | 6.80 | 0.52 |
-| TCP 误差，大范围移动 [mm] | 6.11 | 0.44 |
-| TCP 误差，直线段 [mm] | 1.05 | 0.50 |
+| Whole-arm position deviation, large motions [mm] | 6.80 | 0.52 |
+| TCP (tool center point) error, large motions [mm] | 6.11 | 0.44 |
+| TCP error, straight lines [mm] | 1.05 | 0.50 |
 
-压力测试让轨迹真正用到 50% 加速度上限，并故意把控制器里的 `M` 和 `qfrc_bias` 乘 0.9 和 1.1。1920 次运行的整臂最大偏差：
+In the stress test, the trajectories really use the full 50% acceleration limit, and `M` and `qfrc_bias` in the controller are deliberately multiplied by 0.9 and 1.1. Largest whole-arm deviation in 1920 runs:
 
 | [mm] | × 0.9 | × 1.0 | × 1.1 |
 |---|---|---|---|
-| 空载 | 5.5 | 0.5 | 6.1 |
-| 夹 0.27 kg 物体（控制器不知道其质量） | 9.6 | 4.3 | 3.5 |
+| No load | 5.5 | 0.5 | 6.1 |
+| Holding a 0.27 kg object (mass unknown to the controller) | 9.6 | 4.3 | 3.5 |
 
-力矩从未饱和，最高用到上限的 91%。同样的测试下，前馈前的控制器偏差达到 37 mm。
+The torque never saturates and reaches at most 91% of the limit. In the same test, the controller without feedforward deviates by up to 37 mm.
 
-模型准确且空载时，Kp 600 就能把偏差控制在 0.7 mm。Kp 取 1700 是为了应对前馈无法预知的部分：模型误差和物体重量。
+With an exact model and no load, Kp 600 is enough to keep the deviation at 0.7 mm. Kp is set to 1700 to handle what feedforward cannot know: model errors and the weight of the object.
 
-夹爪每指恒力 20 N，用稳定后的手指宽度判断是否夹住。
+The gripper closes with a constant force of 20 N per finger. Whether it holds the object is judged from the finger width after it settles.
 
-## 阶段 2 结果
+## Stage 2 results
 
-50 个固定场景（种子 1000–1049），成功 45 次，全部是首次尝试成功。
+50 fixed scenes (seeds 1000–1049), 45 successes, all at the first attempt.
 
-| 45 个成功场景 | 平均 | 最差 |
+| 45 successful scenes | Mean | Worst |
 |---|---|---|
-| 放置误差 [mm] | 0.46 | 1.05 |
-| 大范围移动中与障碍物的最小实测距离 [mm] | 21.7 | 20.8 |
-| 整臂位置偏差 [mm] | 0.64 | 1.54 |
+| Placement error [mm] | 0.46 | 1.05 |
+| Smallest measured distance to obstacles in large motions [mm] | 21.7 | 20.8 |
+| Whole-arm position deviation [mm] | 0.64 | 1.54 |
 
-- 45 个场景都至少有一段直接路径被挡住，需要绕行。
-- 共 186 个拐角，只有 2 个需要停下。
-- 规划时间平均 0.9 s，其中抓取选择 0.8 s，三段大范围移动 0.15 s（12 个进程并行时测得，仅供参考）。
+- In all 45 scenes, at least one direct path is blocked and the arm has to go around.
+- Of 186 corners in total, only 2 require a stop.
+- Planning takes 0.9 s on average: 0.8 s for grasp selection and 0.15 s for the three large motions (measured with 12 parallel processes, for reference only).
 
-**5 次失败**都是规划阶段没有可行抓取，手臂没有移动：
+**All 5 failures** occur in planning, because there is no feasible grasp. The arm does not move:
 
-| 种子 | 原因 |
+| Seed | Reason |
 |---|---|
-| 1014、1024 | 物体长边太宽，只剩 2 个角度；这两个角度下，手掌在预抓取位姿离障碍物都不足 2 cm |
-| 1019 | 物体长边太宽；剩余角度下，前臂或腕部（连杆 5、6）在抓取位姿总会碰到 30 cm 左右的高障碍物 |
-| 1029 | 物体长边太宽；剩余角度下，连杆 5 在预抓取位姿离 35 cm 高的障碍物不足 2 cm |
-| 1035 | 放置位置旁有 36 cm 高的障碍物，所有角度下连杆 5 都会碰到 |
+| 1014, 1024 | The long side of the object is too wide, which leaves 2 angles. At both, the palm is less than 2 cm from an obstacle in the pre-grasp pose |
+| 1019 | Long side too wide. At the remaining angles, the forearm or wrist (links 5 and 6) always hits an obstacle about 30 cm high in the grasp pose |
+| 1029 | Long side too wide. At the remaining angles, link 5 is less than 2 cm from a 35 cm high obstacle in the pre-grasp pose |
+| 1035 | A 36 cm high obstacle stands next to the target, and link 5 hits it at every angle |
 
-每个结论都用 250 个 IK 初值复查过，没有找到无碰撞解。
+Each case was checked again with 250 initial guesses for IK. No collision-free solution was found.
 
-首次运行后发现“低”抓取高度设错，会顶到手掌 0.6 mm，使 4 个候选几乎总是无效。改正后重跑，仍是 45/50，失败场景相同。首次结果保留在 `results/stage2/first_run/`。
+After the first run, the "low" grasp height turned out to be wrong: it pressed the object 0.6 mm into the palm, so 4 of the candidates were almost never valid. The rerun with the corrected height again gave 45/50, with the same failed scenes. The first results are kept in `results/stage2/first_run/`.
 
-## 阶段 3 结果：轨迹优化带来多少提升
+## Stage 3 results: what does trajectory optimization add?
 
-100 个新场景（种子 2000–2099），三种方法使用相同的抓取、IK 解和初始路径：
+100 new scenes (seeds 2000–2099). All three methods use the same grasps, IK solutions and initial paths:
 
-- **A：** 剪短、平滑后的 RRT 路径 + 梯形速度律，整条路径共用一个速度上限和一个加速度上限
-- **A+：** 同一条路径 + 时间最优参数化
-- **B：** 以 A+ 为初值的轨迹优化，失败时退回 A+
+- **A:** the shortened and rounded RRT path with a trapezoidal speed profile. One speed limit and one acceleration limit apply to the whole path.
+- **A+:** the same path with time-optimal parameterization.
+- **B:** trajectory optimization starting from A+. If it fails, A+ is used.
 
-A → A+ 只反映时间分配的作用，A+ → B 反映轨迹优化额外的作用。参数、种子和分析方式在运行前已经提交（见 `CLAUDE.md` 阶段 3），运行后没有修改。
+A → A+ shows the effect of timing alone. A+ → B shows what trajectory optimization adds. The parameters, the seeds and the analysis were committed before the run and not changed afterwards (see stage 3 in `CLAUDE.md`, in Chinese).
 
-### 主要结论
+### Main result
 
-**B 的运动时间比 A+ 少 0.109 s，即 3.7%**（逐场景配对差值的中位数；95% bootstrap 置信区间 −0.221 到 −0.050 s，−7.6% 到 −1.3%；四分位数 −12.7% 和 0.0%）。
+**The motion time of B is 0.109 s or 3.7% shorter than that of A+** (median of the differences within each scene; 95% bootstrap confidence interval −0.221 to −0.050 s, or −7.6% to −1.3%; quartiles −12.7% and 0.0%).
 
-提升是稳定的，但中位数不大，而且各场景差别很大：四分之一的场景少 12.7% 以上，另有 23 个场景 B 比 A+ 慢，最多慢 1.5%。更大的提升来自时间分配：A → A+ 的中位数是 −25.7%。
+The gain is reliable, but its median is small and it varies widely between scenes. A quarter of the scenes save more than 12.7%, while B is slower than A+ in 23 scenes, by at most 1.5%. Timing brings the larger gain: the median of A → A+ is −25.7%.
 
-按直接路径被挡住的段数分组（只由场景、抓取和 IK 解决定，与方法无关）：
+Scenes grouped by how many of the two direct paths are blocked (this depends only on the scene, the grasp and the IK solution, not on the method):
 
-| A+ → B 运动时间 | 场景数 | 中位数 [四分位数] | 中位数的 95% 置信区间 |
+| Motion time, A+ → B | Scenes | Median [quartiles] | 95% confidence interval of the median |
 |---|---|---|---|
-| 全部 | 94 | −3.7% [−12.7, 0.0] | −7.6% 到 −1.3% |
-| 0 段被挡住 | 3 | +0.4% [−1.1, +0.8] | 场景太少，不给 |
-| 1 段被挡住 | 76 | −4.1% [−11.8, +0.2] | −8.3% 到 −1.0% |
-| 2 段被挡住 | 15 | −3.8% [−19.4, −1.9] | −17.9% 到 −1.3% |
+| All | 94 | −3.7% [−12.7, 0.0] | −7.6% to −1.3% |
+| 0 blocked | 3 | +0.4% [−1.1, +0.8] | not given, too few scenes |
+| 1 blocked | 76 | −4.1% [−11.8, +0.2] | −8.3% to −1.0% |
+| 2 blocked | 15 | −3.8% [−19.4, −1.9] | −17.9% to −1.3% |
 
-0 段组只有 3 个场景，因为每个场景的第一个障碍物都放在物体和目标之间，搬运段的直线几乎总被挡住。开发种子上，两段都被挡住时 B 的优势明显更大；正式场景的中位数没有重现这一点。
+Only 3 scenes have no blocked path, because the first obstacle of every scene is placed between object and target and almost always blocks the direct path to the target. On the development seeds, B had a clearly larger advantage when both paths were blocked. The median of the formal scenes does not confirm this.
 
-![三种方法的对比](results/stage3/stage3/comparison.png)
+![Comparison of the three methods](results/stage3/stage3/comparison.png)
 
-### 各方法的整体表现
+### Overall performance of each method
 
-| | A | A+ | B（含退回） |
+| | A | A+ | B (with fallback) |
 |---|---|---|---|
-| 成功率，全部场景 | 94/100 | 94/100 | 94/100 |
-| 成功率，有可行抓取的场景 | 94/94 | 94/94 | 94/94 |
-| 意外接触 | 0 | 0 | 0 |
-| 运动时间，中位数 [s] | 4.74 | 3.45 | 3.20 |
-| 加速度变化量，中位数 [rad/s²] | 48.8 | 94.3 | 60.1 |
-| 路径长度，中位数 [rad] | 3.64 | 3.64 | 3.49 |
-| 规划时间，平均 / 95 分位 [s] | 0.13 / 0.20 | 0.12 / 0.19 | 0.57 / 1.18 |
-| 放置误差，中位数 / 最大 [mm] | 0.34 / 0.84 | 0.42 / 0.90 | 0.48 / 1.20 |
-| 整臂最大偏差 [mm] | 0.99 | 1.01 | 1.45 |
-| 最大力矩占上限的比例 | 65% | 65% | 65% |
-| 与障碍物的最小实测距离 [mm] | 20.1 | 20.1 | 20.1 |
+| Success, all scenes | 94/100 | 94/100 | 94/100 |
+| Success, scenes with a feasible grasp | 94/94 | 94/94 | 94/94 |
+| Unexpected contacts | 0 | 0 | 0 |
+| Motion time, median [s] | 4.74 | 3.45 | 3.20 |
+| Sum of acceleration changes, median [rad/s²] | 48.8 | 94.3 | 60.1 |
+| Path length in joint space, median [rad] | 3.64 | 3.64 | 3.49 |
+| Planning time, mean / 95th percentile [s] | 0.13 / 0.20 | 0.12 / 0.19 | 0.57 / 1.18 |
+| Placement error, median / max [mm] | 0.34 / 0.84 | 0.42 / 0.90 | 0.48 / 1.20 |
+| Largest whole-arm deviation [mm] | 0.99 | 1.01 | 1.45 |
+| Largest torque relative to the limit | 65% | 65% | 65% |
+| Smallest measured distance to obstacles [mm] | 20.1 | 20.1 | 20.1 |
 
-运动时间、加速度变化量、路径长度和规划时间只统计去抓取和搬运两段。规划时间在单进程下测得，不含抓取选择。
+Motion time, acceleration changes, path length and planning time cover only the motions to the object and to the target. Planning time was measured in a single process and does not include grasp selection.
 
-次要指标的配对差值（A+ → B，中位数 [四分位数]）：
+Secondary metrics, differences within a scene (A+ → B, median [quartiles]):
 
-- **加速度变化量：** −29.9% [−44.7, −15.3]。加速度平滑项本来就在 B 的目标函数里，所以这不是独立的证据。与 A 相比，B 仍高 33.8%：最平稳的是最慢的 A。
-- **路径长度：** +0.1% [−4.7, +2.0]，基本不变。
-- **规划时间：** +0.34 s [+0.28, +0.49]，多于节省的运动时间（中位数 0.11 s）。同一条轨迹要重复执行时，优化才划算。
+- **Acceleration changes:** −29.9% [−44.7, −15.3]. The objective of B already contains a smoothness term, so this is not independent evidence. B is still 33.8% higher than A: the smoothest method is also the slowest.
+- **Path length:** +0.1% [−4.7, +2.0], practically unchanged.
+- **Planning time:** +0.34 s [+0.28, +0.49], more than the motion time saved (median 0.11 s). The optimization pays off only if the same trajectory is executed repeatedly.
 
-避障距离不完全相同：路径搜索用 22 mm，B 优化时用 25 mm，三种方法的完成轨迹都按 20 mm 复检。这对 B 略微不利。
+The methods do not use exactly the same distance to obstacles: the path search keeps 22 mm and the optimization of B 25 mm, while the finished trajectories of all three methods are checked with 20 mm. This is a slight disadvantage for B.
 
-### B 单独的求解情况
+### B without its fallback
 
-188 段移动中 186 段求解成功并通过复检，2 段退回 A+：场景 2000 和 2021 的搬运段。两次都是求解器收敛，但真实网格复检发现被抓物体离障碍物不足 20 mm，原因是球模型和有限个时刻都只是近似。这两个场景在上面的 A+ → B 差值里记为 0，没有剔除；规划时间包含失败的求解。
+Of 188 motions, 186 were solved and passed all checks. 2 fell back to A+: the motions to the target in scenes 2000 and 2021. In both cases the solver converged, but the check with the real meshes found the held object less than 20 mm from an obstacle. The spheres and the finite number of time points are only approximations. Both scenes count as 0 in the A+ → B differences above and were not removed. The planning time includes failed solves.
 
-B 比 A 或 A+ 差的场景逐个列在 [comparison.md](results/stage3/stage3/comparison.md)。
+[comparison.md](results/stage3/stage3/comparison.md) lists every scene in which B is worse than A or A+.
 
-### 6 次失败
+### The 6 failures
 
-三种方法的失败场景完全相同，都是规划阶段没有可行抓取，手臂没有移动：
+All three methods fail in the same scenes, always in planning, because there is no feasible grasp. The arm does not move:
 
-| 种子 | 原因 |
+| Seed | Reason |
 |---|---|
-| 2031、2034 | 物体长边太宽，只剩 2 个角度；这两个角度下，手掌在预抓取位姿离障碍物都太近 |
-| 2071 | 两组角度各有一侧不行：一组在预放置位姿、另一组在预抓取位姿，手掌离障碍物太近 |
-| 2061 | 物体长边太宽；剩余角度下，连杆 5、6 在预放置位姿离 36 cm 高的障碍物太近 |
-| 2093 | 物体旁有 38 cm 高的障碍物，所有角度下连杆 5、6 在预抓取和抓取位姿都太近 |
-| 2001 | 目标旁有 36 cm 高的障碍物：3 个角度能到达预放置位姿，但直线下放都会碰撞；第 4 个角度连杆 5 太近 |
+| 2031, 2034 | The long side of the object is too wide, which leaves 2 angles. At both, the palm is too close to an obstacle in the pre-grasp pose |
+| 2071 | Each pair of angles fails on one side: the palm is too close to an obstacle in the pre-place pose for one pair and in the pre-grasp pose for the other |
+| 2061 | Long side too wide. At the remaining angles, links 5 and 6 are too close to a 36 cm high obstacle in the pre-place pose |
+| 2093 | A 38 cm high obstacle stands next to the object. At every angle, links 5 and 6 are too close to it in the pre-grasp and grasp poses |
+| 2001 | A 36 cm high obstacle stands next to the target. 3 angles reach the pre-place pose, but lowering the object in a straight line always collides. At the fourth angle, link 5 is too close |
 
-每个结论都用 250 个 IK 初值复查过，没有找到可行解。
+Each case was checked again with 250 initial guesses for IK. No feasible solution was found.
 
-### 演示视频
+### Demo video
 
-[results/stage3/demo.mp4](results/stage3/demo.mp4)：场景 2066，左边 A+，右边 B。**这个场景是挑选的**，有 3 个障碍物，两段直接路径都被挡住。B 在这里快 25%，远高于全部场景的中位数 3.7%。
+[results/stage3/demo.mp4](results/stage3/demo.mp4) shows scene 2066 with A+ on the left and B on the right. **This scene is hand-picked.** It has 3 obstacles, and both direct paths are blocked. B is 25% faster here, far more than the median of 3.7% over all scenes.
 
-## 对仿真模型的处理
+## Changes to the simulation model
 
-- 手臂执行器改为力矩控制，夹爪执行器改为力控制，增加 `tcp` site。
-- **手指阻尼**从 1 提高到 200 N·s/m，恒力闭合的速度限制在约 0.1 m/s，避免高速撞上物体。静止时不影响夹持力。
-- **物体接触时间常数**从 0.02 s 减到 0.005 s。默认值下，物体随手臂绕基座转动时会在指间缓慢滑动，每次搬运最多 3.7 mm。滑动量与该常数成正比，与摩擦设置基本无关，是接触模型的数值误差。
-- **规划器模型用 8 顶点凸网格代替盒子。** MuJoCo 的盒-盒碰撞只在接触时可靠；两个盒子分开但距离小于 `margin` 时，实测约 10% 没有报告，其余最多高估 7 mm。换成凸网格后，1500 例没有漏报，误差不超过 0.11 mm。
+- The arm actuators are changed to torque control and the gripper actuator to force control. A `tcp` site is added.
+- **Finger damping** is raised from 1 to 200 N·s/m. With a constant closing force this limits the speed to about 0.1 m/s, so the fingers do not slam into the object. The grip force at rest is unaffected.
+- **The contact time constant of the object** is reduced from 0.02 s to 0.005 s. With the default, the object creeps slowly between the fingers while the arm turns about its base, by up to 3.7 mm per transport. The creep is proportional to this constant and nearly independent of friction, which makes it a numerical error of the contact model.
+- **The planner model uses convex meshes with 8 vertices instead of boxes.** MuJoCo's box-box collision is reliable only for touching boxes. For separated boxes closer than `margin`, about 10% of the pairs were not reported in a test, and the distances of the others were overestimated by up to 7 mm. With convex meshes, none of 1500 cases was missed and the error was at most 0.11 mm.
 
-`models/` 中的 Panda 模型来自 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie)，以 Apache 2.0 许可发布，许可证见 `models/LICENSE`，改动列在 `models/panda.xml` 文件头。网格文件与原版相同。
+The Panda model in `models/` comes from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) and is licensed under Apache 2.0, see `models/LICENSE`. The changes are listed at the top of `models/panda.xml`. The mesh files are identical to the originals.
 
-## 局限
+## Limitations
 
-- 只从正上方抓取，预抓取高度固定为 12 cm。紧邻高障碍物的物体或目标因此可能无解，阶段 2 的 5 次和阶段 3 的 6 次失败都属于这一类。轨迹优化不改变抓取，所以不能提高成功率。
-- B 只能找到初值附近的局部最优，路径绕障碍物的哪一侧由 RRT 决定。
-- B 的权重偏向时间，但也惩罚加速度，所以初始路径已经很好时，可能比 A+ 略慢（最多 1.5%）。换一组权重，时间和平稳性的取舍也会变。
-- 结论只适用于这种随机场景：1–3 个长方体障碍物，速度和加速度上限为官方值的 50%（搬运时 30%）。
-- 正式场景中没有发生夹空或掉落，重试逻辑只由注入故障的测试验证。
-- 物体翻倒后不会扶正，直接记为失败。
-- 碰撞检查使用连杆网格的凸包，比真实外形略大。
-- 只有仿真结果，物体位姿没有噪声。
+- Objects are grasped only from directly above, and the pre-grasp height is fixed at 12 cm. Objects or targets right next to tall obstacles can therefore be infeasible. This explains all 5 failures in stage 2 and all 6 in stage 3. Trajectory optimization does not change the grasp, so it cannot raise the success rate.
+- B finds only a local optimum near its initial guess. RRT decides on which side the path passes an obstacle.
+- The weights of B favor time but also penalize acceleration. If the initial path is already good, B can be slightly slower than A+ (by at most 1.5%). Other weights would shift the balance between time and smoothness.
+- The conclusions apply only to this kind of random scene: 1–3 box-shaped obstacles, with velocity and acceleration limits at 50% of the official values (30% while carrying).
+- The gripper never missed or dropped an object in the formal scenes. The retry logic is verified only by tests that inject faults.
+- An object that has fallen over is not set upright again; the run counts as failed.
+- Collision checking uses convex hulls of the link meshes, which are slightly larger than the real shapes.
+- All results are from simulation, without noise in the object poses.
 
-## 说明
+## Note
 
-本项目的开发过程中使用了 Claude Code 辅助。
+Claude Code was used as an assistant in the development of this project.
