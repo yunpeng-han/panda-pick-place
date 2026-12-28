@@ -119,3 +119,61 @@ def plot_stage2(results, d_safe, path):
     b.set_title("Planning time")
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
+
+
+def plot_methods(runs, path):
+    """Stage 3. runs: one {method: result} per scene; scenes in which all methods succeeded."""
+    runs = [s for s in runs if all(r.success for r in s.values())]
+    rng = np.random.default_rng(0)
+
+    def values(method, key):
+        return np.array([s[method].metrics[key] for s in runs])
+
+    def draw(ax, rows, labels, fmt):
+        for i, x in enumerate(rows):
+            if not len(x):
+                continue
+            ax.scatter(x, i + rng.uniform(-0.14, 0.14, len(x)), s=34, color=SERIES,
+                       edgecolor="white", linewidth=1, alpha=0.7, zorder=3)
+            q1, q2, q3 = np.percentile(x, [25, 50, 75])
+            ax.plot([q1, q3], [i + 0.3] * 2, color=INK, lw=2, zorder=4)
+            ax.plot([q2], [i + 0.3], "o", ms=7, color=INK, mec="white", mew=1.2, zorder=5)
+            ax.annotate(fmt.format(q2), (q2, i + 0.3), xytext=(0, -7), textcoords="offset points",
+                        ha="center", va="top", fontsize=9)
+        ax.set_yticks(range(len(rows)), labels)
+        ax.set_ylim(len(rows) - 0.3, -0.4)
+        ax.grid(axis="y", visible=False)
+
+    fig, axes = plt.subplots(2, 2, figsize=(12, 7.2), gridspec_kw={"wspace": 0.42, "hspace": 0.42})
+    def change(key, old, new):
+        percent = 100 * (values(new, key) / values(old, key) - 1)
+        if (old, new) == ("A+", "B"):  # scenes with a fallback count as no change
+            percent[[bool(s["B"].metrics["fallbacks"]) for s in runs]] = 0
+        return np.round(percent, 1) + 0.0  # no -0.0
+
+    pairs = [("A", "A+", "A → A+\ntiming only"), ("A+", "B", "A+ → B\npath and timing"),
+             ("A", "B", "A → B\nboth")]
+    blocked = values("A+", "compared_blocked")
+    by_group = change("compared_duration", "A+", "B")
+    names = [p[2] for p in pairs]
+    for ax, title, rows, labels in (
+            (axes[0, 0], "Motion time, B against A+, by blocked direct paths",
+             [by_group, *(by_group[blocked == n] for n in range(3))],
+             [f"all\n({len(runs)} scenes)", *(f"{n} of 2 blocked\n({(blocked == n).sum()} scenes)"
+                                              for n in range(3))]),
+            (axes[0, 1], "Motion time", [change("compared_duration", *p[:2]) for p in pairs], names),
+            (axes[1, 0], "Acceleration changes (part of the objective of B)",
+             [change("compared_smoothness", *p[:2]) for p in pairs], names)):
+        draw(ax, rows, labels, "{:+.0f} %")
+        ax.axvline(0, color=INK2, lw=1.2, zorder=2)
+        ax.set_xlabel("change within a scene [%], negative is better")
+        ax.set_title(title)
+    methods = list(runs[0])
+    draw(axes[1, 1], [values(m, "compared_planning_time") for m in methods], methods, "{:.2f} s")
+    axes[1, 1].set_xlim(left=0)
+    axes[1, 1].set_xlabel("planning time of the two motions [s]")
+    axes[1, 1].set_title("Planning time")
+    fig.suptitle(f"One blue dot per scene, {len(runs)} scenes; black: median and quartiles",
+                 x=0.125, y=0.96, ha="left", fontsize=10, color=INK2)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)

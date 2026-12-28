@@ -61,3 +61,25 @@ class RobotModel:
     def within_limits(self, q, margin=0.0):
         q = np.atleast_2d(q)
         return bool(np.all(q >= self.q_min + margin) and np.all(q <= self.q_max - margin))
+
+    def inverse_dynamics(self, q, qd, qdd, payload=0.0, payload_in_tcp=np.zeros(3)):
+        """Joint torques for a motion: M qdd + D qd + qfrc_bias, plus a point mass held in the
+        gripper, which adds J^T m (a + g) at its position."""
+        m, d = self.model, self.data
+        d.qpos[self.qadr], d.qvel[:] = q, 0.0
+        d.qvel[self.dadr] = qd
+        mujoco.mj_forward(m, d)
+        M = np.zeros((m.nv, m.nv))
+        mujoco.mj_fullM(m, d, M)
+        tau = (M[np.ix_(self.dadr, self.dadr)] @ qdd + self.damping * qd
+               + d.qfrc_bias[self.dadr])
+        if payload > 0:
+            point = (d.site_xpos[self.tcp]
+                     + d.site_xmat[self.tcp].reshape(3, 3) @ np.asarray(payload_in_tcp))
+            J, Jdot = np.empty((3, m.nv)), np.empty((3, m.nv))
+            hand = m.body("hand").id
+            mujoco.mj_jac(m, d, J, None, point, hand)
+            mujoco.mj_jacDot(m, d, Jdot, None, point, hand)
+            J, Jdot = J[:, self.dadr], Jdot[:, self.dadr]
+            tau += J.T @ (payload * (J @ qdd + Jdot @ qd - m.opt.gravity))
+        return tau

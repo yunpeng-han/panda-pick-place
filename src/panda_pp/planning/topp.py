@@ -158,6 +158,50 @@ def time_optimal(pieces, v_max, a_max, dt, ds=0.01) -> Trajectory:
     return Trajectory(np.arange(steps + 1) * dt, q, qd, qdd)
 
 
+def constant_limits(pieces, v_max, a_max, dt) -> Trajectory:
+    """Conventional timing: a trapezoidal speed profile along the path.
+
+    One path speed V and one path acceleration A are used for the whole path, chosen such
+    that every joint limit holds everywhere on it:
+
+        max |q'| V <= v_max,    max |q'| A + max |q''| V^2 <= a_max
+
+    The most curved corner therefore slows down the whole motion, which is what the
+    time-optimal version avoids. Among all admissible pairs (V, A) the fastest is taken."""
+    v_max, a_max = v_max * (1 - 1e-4), a_max * (1 - 1e-4)
+    ends = [np.maximum(np.abs(p.tangent), np.abs(p.tangent + p.length * p.curvature)) for p in pieces]
+    slope, curve = np.array(ends), np.array([np.abs(p.curvature) for p in pieces])
+    length = sum(p.length for p in pieces)
+    V = np.linspace(0, (v_max / np.maximum(slope.max(0), 1e-9)).min(), 401)[1:, None, None]
+    A = ((a_max - curve * V**2) / np.maximum(slope, 1e-9)).min(axis=(1, 2))
+    V, usable = V[:, 0, 0], A > 1e-6
+    V, A = V[usable], A[usable]
+    V = np.minimum(V, np.sqrt(length * A))  # short paths: triangular profile
+    T = length / V + V / A
+    best = int(T.argmin())
+    V, A, T = V[best], A[best], T[best]
+
+    n = int(np.ceil(T / dt))
+    stretch = n * dt / T
+    t = np.arange(n + 1) * dt / stretch
+    ramp = V / A
+    phase = np.where(t < ramp, 0, np.where(t <= T - ramp, 1, 2))
+    s = np.choose(phase, [A * t**2 / 2, V * (t - ramp / 2), length - A * (T - t) ** 2 / 2])
+    speed = np.choose(phase, [A * t, np.full_like(t, V), A * (T - t)])
+    accel = np.choose(phase, [A, 0.0, -A])
+    starts = np.r_[0, np.cumsum([p.length for p in pieces])]
+    i = np.clip(np.searchsorted(starts, s, side="right") - 1, 0, len(pieces) - 1)
+    local = np.clip(s - starts[i], 0, None)[:, None]
+    q0, tangent, curvature = (np.array([getattr(p, k) for p in pieces])[i]
+                              for k in ("q0", "tangent", "curvature"))
+    direction = tangent + local * curvature
+    q = q0 + local * tangent + 0.5 * local**2 * curvature
+    qd = direction * speed[:, None] / stretch
+    qdd = (curvature * speed[:, None] ** 2 + direction * accel[:, None]) / stretch**2
+    q[-1], qd[-1] = pieces[-1](pieces[-1].length), 0.0
+    return Trajectory(np.arange(n + 1) * dt, q, qd, qdd)
+
+
 def concatenate(parts) -> Trajectory:
     """Join motions that end and start at rest in the same configuration."""
     t, offset = [parts[0].t], parts[0].duration

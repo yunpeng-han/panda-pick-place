@@ -123,9 +123,27 @@ scene:
     between_fraction: [0.35, 0.65]
     between_shift: 0.05
 
+trajopt:
+  knots: 40
+  w_time: 1.0
+  w_accel: 0.05           # weight of the mean squared acceleration (relative to a_max)
+  w_jerk: 0.02            # weight of the squared acceleration changes between knots
+  clearance: 0.025        # d_safe + gap of the sphere model + 2 mm for the motion between knots
+  end_fraction: 0.25      # share of the knots at each end where the end point limits the demand
+  activation: 0.08        # spheres further than this beyond the clearance are left out, m
+  nearest: 6              # per knot and box only the most critical spheres
+  max_rounds: 3           # solve again if a sphere that was left out turns out to matter
+  tolerance: 0.001
+  arm_bulge: 0.006        # sphere model, see planning/spheres.py
+  arm_gap: 0.003
+  object_bulge: 0.006
+  object_gap: 0.004
+  ipopt: {max_iter: 200, tol: 1.0e-3, acceptable_tol: 1.0e-2, acceptable_iter: 5, mu_init: 1.0e-2}
+
 stages:
   1: {planner: direct, cluttered: false, all_grasps: false, max_retries: 0}
   2: {planner: rrt, cluttered: true, all_grasps: true, max_retries: 3}
+  3: {planner: rrt, cluttered: true, all_grasps: true, max_retries: 3}   # as stage 2, new seeds
 
 success:
   max_position_error: 0.02              # horizontal, m
@@ -138,4 +156,6 @@ success:
 seeds:
   stage1: {start: 0, count: 20}
   stage2: {start: 1000, count: 50}
+  stage3_dev: {start: 900, count: 10}   # preliminary comparison; tuning used 910 to 939
+  stage3_dev2: {start: 910, count: 50}  # includes 945, where B needs its fallback
   stage3: {start: 2000, count: 100}

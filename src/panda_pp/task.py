@@ -44,6 +44,12 @@ ALLOWED = {
 }
 FREE_MOTIONS = ("PREGRASP", "TRANSPORT", "RETURN")
 UP = np.array([0.0, 0.0, 1.0])
+TABLE_SIZE, TABLE_POS = (1.3, 1.4, 0.05), (0.35, 0.0, -0.025)  # as in models/scene.xml
+
+
+def box_row(size, pos, yaw):
+    """A standing box as the trajectory optimiser wants it."""
+    return np.array([*pos, np.cos(yaw), np.sin(yaw), *(np.asarray(size) / 2)])
 
 
 class AttemptFailure(Exception):
@@ -69,11 +75,14 @@ class Candidate:
 
 
 class PickPlaceTask:
-    def __init__(self, sim, robot, scene, cfg, stage=1):
+    def __init__(self, sim, robot, scene, cfg, stage=1, method="A+", optimizer=None):
+        """method: how the motions to the object and to the target are planned, see
+        planning/free_motion.py. The way home always uses A+."""
         self.sim, self.robot, self.scene, self.cfg = sim, robot, scene, cfg
         self.settings = cfg["stages"][stage]
+        self.method, self.optimizer = method, optimizer
         self.checker = CollisionChecker(
-            build_model(scene, cfg, cfg["collision"]["model_margin"]), robot, cfg)
+            build_model(scene, cfg, cfg["collision"]["model_margin"]), robot, cfg, scene.size)
         self.rng = np.random.default_rng(scene.seed)
         self.plans: dict[str, Trajectory] = {}
         self.grasp = None
@@ -216,15 +225,21 @@ class PickPlaceTask:
         return res.trajectory
 
     def _plan_free_motions(self, obj_pos, obj_R):
+        """The object counts as a further obstacle while it stands somewhere."""
         p, checker = self.plans, self.checker
+        self.motion_info = {}
+        boxes = [box_row(b.size, b.pos, b.yaw) for b in self.scene.obstacles]
+        boxes.append(box_row(TABLE_SIZE, TABLE_POS, 0.0))
+        yaw = np.arctan2(obj_R[1, 0], obj_R[0, 0])
         checker.set_object_pose(obj_pos, obj_R)
-        p["PREGRASP"] = self._free_motion("PREGRASP", self.sim.q_des, p["APPROACH"].q[0], False)
+        p["PREGRASP"] = self._free_motion("PREGRASP", self.sim.q_des, p["APPROACH"].q[0], False,
+                                          [*boxes, box_row(self.scene.size, obj_pos, yaw)])
         checker.attach_object(*self.grasp.object_in_tcp(), self.grasp.width)
-        p["TRANSPORT"] = self._free_motion("TRANSPORT", p["LIFT"].q[-1], p["LOWER"].q[0], True)
+        p["TRANSPORT"] = self._free_motion("TRANSPORT", p["LIFT"].q[-1], p["LOWER"].q[0], True, boxes)
         checker.set_object_pose(self.scene.target_pos, self.scene.target_R)
         p["RETURN"] = self._free_motion("RETURN", p["RETREAT"].q[-1], self.robot.home_q, False)
 
-    def _free_motion(self, phase, q0, q1, carrying):
+    def _free_motion(self, phase, q0, q1, carrying, boxes=()):
         limits = self._limits(carrying)
         if self.settings["planner"] == "direct":
             hit = self.checker.path_collisions([q0, q1])
@@ -232,8 +247,12 @@ class PickPlaceTask:
                    if hit else
                    PlanResult(True, parametrize(LinePath(q0, q1), *limits, self.sim.dt)))
         else:
+            payload = ((self.scene.mass, self.grasp.object_in_tcp()[0]) if carrying
+                       else (0.0, np.zeros(3)))
             res = plan_free_motion(self.checker, self.robot, q0, q1, *limits, self.sim.dt,
-                                   self.rng, self.cfg)
+                                   self.rng, self.cfg, "A+" if phase == "RETURN" else self.method,
+                                   self.optimizer, np.array(boxes), payload)
+            res.info["planning_time"] = res.planning_time
         self.motion_info[phase] = res.info
         if not res.success:
             raise AttemptFailure(f"{phase}: {res.reason}")
@@ -314,6 +333,22 @@ class PickPlaceTask:
 
     # --- evaluation ---
 
+    def _comparison(self):
+        """Totals over the motions to the object and to the target, which the methods plan."""
+        info = [self.motion_info.get(p, {}) for p in ("PREGRASP", "TRANSPORT")]
+        if not all("duration" in i for i in info):
+            return {}
+        out = {f"compared_{k}": float(sum(i[k] for i in info))
+               for k in ("length", "duration", "smoothness", "planning_time")}
+        # Known before any method starts: grasp, IK and obstacles decide it, not the method
+        out["compared_blocked"] = sum(not i["direct"] for i in info)
+        optimised = {p: i["trajopt"] for p, i in self.motion_info.items() if "trajopt" in i}
+        if optimised:
+            out["optimised"] = sum(not t["failure"] for t in optimised.values())
+            out["fallbacks"] = "; ".join(f"{p}: {t['failure']}" for p, t in optimised.items()
+                                         if t["failure"])
+        return out
+
     def _placement(self):
         pos, R = self.sim.object_pose()
         error = float(np.linalg.norm((pos - self.scene.target_pos)[:2]))
@@ -355,6 +390,7 @@ class PickPlaceTask:
             "corners": sum(i.get("corners", 0) for i in info),
             "stops": sum(i.get("stops", 0) for i in info),
             "hit_time_limit": any(i["hit_time_limit"] for i in info),
+            **self._comparison(),
             "min_clearance_mm": clearance * 1e3,  # measured; 200 means 20 cm or more
             "task_time_s": float(tr["t"][-1]),
             "max_tcp_error_free_mm": float(tr["tcp_err"][free].max() * 1e3) if free.any() else 0.0,

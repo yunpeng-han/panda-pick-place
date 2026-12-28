@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from panda_pp import ROOT, load_config
+from panda_pp.planning.trajopt import TrajectoryOptimizer
 from panda_pp.plots import plot_error_summary, plot_stage2, plot_tracking
 from panda_pp.robot import RobotModel
 from panda_pp.scene import build_model, sample_scene
@@ -46,31 +47,37 @@ COLUMNS = {
 MOVED = 1.0  # s; runs shorter than this never got past planning
 
 
-def run_scene(seed, overrides=(), stage=1):
+def run_scene(seed, overrides=(), stage=1, method="A+"):
     cfg = load_config(overrides=overrides)
     scene = sample_scene(cfg, seed, stage)
     model = build_model(scene, cfg)
     robot = RobotModel(model, cfg)
     sim = Simulation(model, robot, cfg)
-    result = PickPlaceTask(sim, robot, scene, cfg, stage).run()
+    optimizer = TrajectoryOptimizer(model, cfg) if method == "B" else None
+    result = PickPlaceTask(sim, robot, scene, cfg, stage, method, optimizer).run()
     result.metrics["obstacles"] = len(scene.obstacles)
     keep = ("t", "phase", "q_err", "tcp_err")
     return result, {k: v[::10] for k, v in sim.tracking().items() if k in keep}
 
 
-def write_tables(results, out, stage):
-    keys = [k for k in results[0].metrics if k != "max_joint_error_mrad"]
-    with open(out / "results.csv", "w", newline="") as f:
+def write_csv(results, path, labels=None):
+    """One row per run. Metrics that a run does not have, for example because it never got past
+    planning, stay empty. labels: values of an extra first column "method"."""
+    keys = list(dict.fromkeys(k for r in results for k in r.metrics if k != "max_joint_error_mrad"))
+    with open(path, "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["seed", "success", "failed_in", "reason", "failed_attempts", *keys,
-                    *(f"max_error_joint{i}_mrad" for i in range(1, 8))])
-        for r in results:
-            values = [r.metrics[k] for k in keys]
-            w.writerow([r.seed, r.success, r.failed_in, r.reason,
+        w.writerow([*(["method"] if labels else []), "seed", "success", "failed_in", "reason",
+                    "failed_attempts", *keys, *(f"max_error_joint{i}_mrad" for i in range(1, 8))])
+        for i, r in enumerate(results):
+            values = [r.metrics.get(k, "") for k in keys]
+            w.writerow([*([labels[i]] if labels else []), r.seed, r.success, r.failed_in, r.reason,
                         " | ".join(f"{s}: {why}" for s, why in r.attempts),
                         *(f"{v:.4f}" if isinstance(v, float) else v for v in values),
                         *(f"{e:.4f}" for e in r.metrics["max_joint_error_mrad"])])
 
+
+def write_tables(results, out, stage):
+    write_csv(results, out / "results.csv")
     columns = COLUMNS[stage]
     lines = ["| seed | result | " + " | ".join(c[1] for c in columns) + " | reason |",
              "|" + "---|" * (len(columns) + 3)]

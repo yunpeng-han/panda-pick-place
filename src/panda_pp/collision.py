@@ -69,9 +69,9 @@ class CollisionChecker:
     least d_safe + plan_buffer, so that MuJoCo reports pairs before they touch.
     """
 
-    def __init__(self, model, robot, cfg):
+    def __init__(self, model, robot, cfg, object_size=None):
         c = cfg["collision"]
-        self.robot, self.model = robot, model
+        self.robot, self.model, self.object_size = robot, model, object_size
         self.data = mujoco.MjData(model)
         self.classifier = ContactClassifier(model)
         self.object_qadr = model.joint("object_free").qposadr[0]
