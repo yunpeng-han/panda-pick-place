@@ -1,29 +1,52 @@
 # Panda 抓取放置：规划与控制
 
-Franka Panda 在 MuJoCo 中完成桌面抓取和放置。重点是运动规划，控制用标准方法，物体和障碍物的位姿直接从仿真读取。
+让 Franka Panda 机械臂在 MuJoCo 仿真中绕开障碍物抓取和放置物体，并在 100 个场景上配对比较三种运动规划方法。
 
-| 阶段 | 内容 | 结果 |
-|---|---|---|
-| 1 | 单个方块，无障碍 | 20/20 |
-| 2 | 随机长方体，1–3 个障碍物，RRT-Connect，失败重试 | 45/50，无意外接触 |
-| 3 | 轨迹优化与对比，100 个新场景 | 94/100，无意外接触；B 的运动时间比 A+ 少 3.7%（中位数） |
+![A+ 与 B 并排的演示](results/stage3/demo.gif)
 
-## 运行
+*左：时间最优参数化（A+）。右：轨迹优化（B）。这是挑选的场景（种子 2066，3 个障碍物），B 在这里快 25%；全部场景的中位数是 3.7%。完整视频：[demo.mp4](results/stage3/demo.mp4)*
 
-需要 Python 3.12 或更高版本。离屏渲染使用 EGL。
+重点是运动规划：抓取选择、RRT-Connect、时间最优参数化和轨迹优化。控制用标准方法，物体和障碍物的位姿直接从仿真读取。RRT-Connect、路径剪短、TOPP-RA、IK 和控制器都在本项目中实现，没有调用现成的规划库；轨迹优化用 CasADi + IPOPT 求解。
+
+## 主要结果
+
+| 阶段 | 内容 | 成功 | 意外接触 |
+|---|---|---|---|
+| 1 | 单个方块，无障碍 | 20/20 | 0 |
+| 2 | 随机长方体，1–3 个障碍物，失败重试 | 45/50 | 0 |
+| 3 | 同阶段 2，100 个新场景，比较三种方法 | 94/100（三种方法相同） | 0 |
+
+阶段 2 和 3 的失败都是规划阶段找不到可行抓取，手臂没有移动。
+
+| 阶段 3 | A：梯形速度律 | A+：同一路径，时间最优 | B：轨迹优化 |
+|---|---|---|---|
+| 运动时间，中位数 [s] | 4.74 | 3.45 | 3.20 |
+| 与前一种方法的逐场景差值，中位数 | – | −25.7% | **−3.7%**（95% 置信区间 −7.6% 到 −1.3%） |
+| 规划时间，平均 [s] | 0.13 | 0.12 | 0.57 |
+
+大部分提升来自时间分配，轨迹优化在此基础上再带来一小部分。详见[阶段 3 结果](#阶段-3-结果轨迹优化带来多少提升)。
+
+## 安装和运行
+
+需要 Linux 和 Python 3.12 或更高版本。离屏渲染使用 EGL。以下命令在项目根目录运行。
 
 ```bash
+# 安装
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install -e .
 
-.venv/bin/python -m pytest                            # 测试
-.venv/bin/python scripts/run_benchmark.py --stage 2   # 50 个场景，结果写入 results/stage2/
-.venv/bin/python scripts/run_demo.py --stage 2        # 演示视频
-.venv/bin/python scripts/run_stress_test.py           # 控制器压力测试，写入 results/control/
-.venv/bin/python scripts/compare_controllers.py       # 前馈前后对比
-.venv/bin/python scripts/compare_methods.py --seeds stage3   # 阶段 3 对比，约 9 分钟
-.venv/bin/python scripts/compare_video.py --seed 2066        # A+ 与 B 并排的视频
+# 测试和演示
+.venv/bin/python -m pytest                                   # 约半分钟
+.venv/bin/python scripts/run_demo.py --stage 2               # 视频写入 results/stage2/demo.mp4
+.venv/bin/python scripts/compare_video.py --seed 2066        # A+ 与 B 并排，写入 results/stage3/demo.mp4
+
+# 重现实验
+.venv/bin/python scripts/run_benchmark.py --stage 1          # 20 个场景，写入 results/stage1/
+.venv/bin/python scripts/run_benchmark.py --stage 2          # 50 个场景，写入 results/stage2/
+.venv/bin/python scripts/compare_methods.py --seeds stage3   # 100 个场景 × 3 种方法，约 9 分钟
+.venv/bin/python scripts/compare_controllers.py              # 前馈前后对比，写入 results/control/
+.venv/bin/python scripts/run_stress_test.py                  # 控制器压力测试，写入 results/control/
 ```
 
 所有参数在 `configs/default.yaml`，包括提前固定的场景种子。调参只用开发种子 900–999。除规划耗时外，结果与机器负载和进程数无关。
@@ -195,7 +218,7 @@ B 比 A 或 A+ 差的场景逐个列在 [comparison.md](results/stage3/stage3/co
 - **物体接触时间常数**从 0.02 s 减到 0.005 s。默认值下，物体随手臂绕基座转动时会在指间缓慢滑动，每次搬运最多 3.7 mm。滑动量与该常数成正比，与摩擦设置基本无关，是接触模型的数值误差。
 - **规划器模型用 8 顶点凸网格代替盒子。** MuJoCo 的盒-盒碰撞只在接触时可靠；两个盒子分开但距离小于 `margin` 时，实测约 10% 没有报告，其余最多高估 7 mm。换成凸网格后，1500 例没有漏报，误差不超过 0.11 mm。
 
-`models/` 中的 Panda 模型来自 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie)，许可证见 `models/LICENSE`，改动列在 `models/panda.xml` 文件头。
+`models/` 中的 Panda 模型来自 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie)，以 Apache 2.0 许可发布，许可证见 `models/LICENSE`，改动列在 `models/panda.xml` 文件头。网格文件与原版相同。
 
 ## 局限
 
@@ -207,3 +230,7 @@ B 比 A 或 A+ 差的场景逐个列在 [comparison.md](results/stage3/stage3/co
 - 物体翻倒后不会扶正，直接记为失败。
 - 碰撞检查使用连杆网格的凸包，比真实外形略大。
 - 只有仿真结果，物体位姿没有噪声。
+
+## 说明
+
+本项目的开发过程中使用了 Claude Code 辅助。
