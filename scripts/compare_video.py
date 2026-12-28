@@ -1,6 +1,6 @@
 """Video of two methods side by side in the same scene.
 
-    python scripts/compare_video.py --seed 906
+    python scripts/compare_video.py --seed 2066 --note "median over all scenes: 4 % faster"
 
 Both runs are simulated first and then replayed on a common clock that starts with the motion
 to the object. The method that finishes first waits for the other one.
@@ -47,6 +47,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--seed", type=int, required=True)
     ap.add_argument("--methods", nargs=2, default=["A+", "B"], choices=list(NAMES))
+    ap.add_argument("--note", default="", help="added to the title, to put the scene in context")
     ap.add_argument("--out", type=Path, default=ROOT / "results" / "stage3" / "demo.mp4")
     args = ap.parse_args()
 
@@ -60,7 +61,8 @@ def main():
     renderer = mujoco.Renderer(model, HEIGHT, WIDTH)
     big, small = ImageFont.load_default(28), ImageFont.load_default(20)
     title = (f"Scene {args.seed}, hand-picked: {len(scene.obstacles)} obstacles, "
-             f"{results[0].metrics['compared_blocked']} of 2 direct paths blocked")
+             f"{results[0].metrics['compared_blocked']} of 2 direct paths blocked"
+             + (f".  {args.note}" if args.note else ""))
 
     steps = int(round(1 / FPS / model.opt.timestep))
     length = max(len(log["q"]) for log in logs) + int(1.0 / model.opt.timestep)

@@ -7,6 +7,13 @@ tests/test_collision.py::test_known_free PASSED
 tests/test_collision.py::test_path_check_finds_collision_between_free_ends PASSED
 tests/test_collision.py::test_required_distance_depends_on_the_mode PASSED
 tests/test_collision.py::test_self_collision PASSED
+tests/test_compare.py::test_groups_and_signs PASSED
+tests/test_compare.py::test_median_interval_has_the_right_coverage PASSED
+tests/test_compare.py::test_only_scenes_in_which_all_methods_succeeded_are_paired PASSED
+tests/test_compare.py::test_scenes_with_a_fallback_count_as_zero_and_stay_in PASSED
+tests/test_compare.py::test_worse_scenes[0.0001-worse2] PASSED
+tests/test_compare.py::test_worse_scenes[0.1-worse0] PASSED
+tests/test_compare.py::test_worse_scenes[-0.1-worse1] PASSED
 tests/test_control.py::test_feedforward_tracks_fast_motion_with_low_gains PASSED
 tests/test_control.py::test_gripper_applies_the_configured_force PASSED
 tests/test_control.py::test_static_hold_has_small_steady_state_error[offset0] PASSED
@@ -42,3 +49,13 @@ tests/test_trajectory.py::test_joint_motion_respects_limits[0.5] PASSED
 tests/test_trajectory.py::test_line_is_straight_and_respects_limits PASSED
 tests/test_trajectory.py::test_line_out_of_reach_reports_a_reason PASSED
 tests/test_trajectory.py::test_spline_passes_through_waypoints PASSED
+tests/test_trajopt.py::test_box_spheres_cover_the_box PASSED
+tests/test_trajopt.py::test_check_rejects_bad_trajectories PASSED
+tests/test_trajopt.py::test_constant_limits_never_faster_than_optimal PASSED
+tests/test_trajopt.py::test_failed_optimisation_falls_back_to_a_plus PASSED
+tests/test_trajopt.py::test_inverse_dynamics_matches_mujoco PASSED
+tests/test_trajopt.py::test_methods_share_grasp_and_end_points PASSED
+tests/test_trajopt.py::test_optimised_motion_respects_everything_between_the_knots PASSED
+tests/test_trajopt.py::test_smoothness_counts_the_jumps_at_both_ends PASSED
+tests/test_trajopt.py::test_sphere_distances_agree_with_the_meshes PASSED
+tests/test_trajopt.py::test_symbolic_fk_matches_mujoco PASSED
